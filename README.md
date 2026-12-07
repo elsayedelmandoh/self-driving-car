@@ -56,12 +56,6 @@ This project features a small car controlled via a Wi-Fi application using a Nod
 
 Contributions are welcome! If you have suggestions, improvements, or additional content to contribute, feel free to open issues, submit pull requests, or provide feedback. 
 
-[![GitHub watchers](https://img.shields.io/github/watchers/elsayedelmandoh/self-driving-car.svg?style=social&label=Watch)](https://GitHub.com/elsayedelmandoh/self-driving-car/watchers/?WT.mc_id=academic-105485-koreyst)
-[![GitHub forks](https://img.shields.io/github/forks/elsayedelmandoh/self-driving-car.svg?style=social&label=Fork)](https://GitHub.com/elsayedelmandoh/self-driving-car/network/?WT.mc_id=academic-105485-koreyst)
-[![GitHub stars](https://img.shields.io/github/stars/elsayedelmandoh/self-driving-car.svg?style=social&label=Star)](https://GitHub.com/elsayedelmandoh/self-driving-car/stargazers/?WT.mc_id=academic-105485-koreyst)
-
 ## Author
 
-developed by
-
-* elsayed elmandoh - nlp/llm engineer - [elsayedelmandoh.github.io](https://elsayedelmandoh.github.io/)
+Elsayed Elmandoh, AI Engineer, [elsayedelmandoh.github.io](https://elsayedelmandoh.github.io/)
