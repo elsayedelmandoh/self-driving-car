@@ -2,7 +2,7 @@
 
 ## Demo
 
-**Try the command set:** https://elsayedelmandoh-small-car-sim.static.hf.space
+**Live demo:** [elsayedelmandoh-small-car-sim.static.hf.space](https://elsayedelmandoh-small-car-sim.static.hf.space)
 
 The car is driven over Wi-Fi: the ESP8266 runs a small web server and the app sends
 `?State=<code>`. The page in `space/` runs the same codes through the same motor arithmetic as
