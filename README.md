@@ -1,5 +1,40 @@
 # Wi-Fi Controlled Car
 
+## Demo
+
+**Try the command set:** https://elsayedelmandoh-small-car-sim.static.hf.space
+
+The car is driven over Wi-Fi: the ESP8266 runs a small web server and the app sends
+`?State=<code>`. The page in `space/` runs the same codes through the same motor arithmetic as
+`Version1/Code/Code.ino`, then integrates the two wheel speeds into a path you can watch.
+
+What it does: it replays the firmware's command mapping (F, B, L, R, I, G, J, H, S and the speed
+levels 0 to 9) and shows the resulting pose and trace.
+
+What it does not do: it does not drive the car. There is no hardware, no camera and no sensor
+input in the page, and no feedback from the motors. The wheelbase (0.15 m) and the top wheel speed
+(0.45 m/s) are nominal assumptions, not measurements of this car, so the path is the shape the
+commands produce, not a prediction of where the real car ends up.
+
+The firmware's own mapping is kept exactly as written: `State=L` calls `goRight()` and `State=R`
+calls `goLeft()`.
+
+## Results
+
+The preset route in `space/sim.py` (nine commands: forward, forward-right, forward, stop, then the
+`L` turn, forward, forward-left, back, stop) at speed level 5, run through the replay:
+
+| what | value |
+| --- | --- |
+| commands | 9 |
+| distance travelled | 1.32 m |
+| final pose | x 0.78 m, y -0.05 m |
+| final heading | 126 degrees |
+| speedCar | 750 |
+
+`results/route-trace.csv` is the full trace, `results/summary.json` the totals with the assumptions,
+and `results/route-path.png` the path. The page reports the same numbers for the same route.
+
 ## Table of Contents
 
 - [Overview](#overview)

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Small Car — firmware replay</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0e0f11; color: #e8e6e1;
+         font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 34px 20px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 8px; font-weight: 600; }
+  p.lead { color: #a9a49b; margin: 0 0 8px; }
+  .warn { border-left: 3px solid #d7b46a; padding: 10px 14px; background: #17191c;
+          border-radius: 0 8px 8px 0; color: #cfc9bf; margin: 16px 0 24px; font-size: .95rem; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 22px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  canvas { width: 100%; height: auto; background: #17191c; border: 1px solid #2a2d31; border-radius: 10px; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 14px; }
+  .pad button { font: inherit; padding: 10px 0; background: #17191c; color: #e8e6e1;
+                border: 1px solid #2a2d31; border-radius: 8px; cursor: pointer; font-weight: 600; }
+  .pad button:hover { border-color: #4a4f56; }
+  .pad .blank { visibility: hidden; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 12px; }
+  button.act { font: inherit; background: #d7b46a; color: #14151a; border: 0; border-radius: 8px;
+               padding: 8px 14px; cursor: pointer; font-weight: 600; }
+  button.act.ghost { background: transparent; color: #e8e6e1; border: 1px solid #3a3e44; }
+  input, select { font: inherit; background: #17191c; color: #e8e6e1; border: 1px solid #2a2d31;
+                  border-radius: 8px; padding: 7px 9px; }
+  pre { background: #17191c; border: 1px solid #2a2d31; border-radius: 10px; padding: 13px;
+        margin: 0; white-space: pre-wrap; font-size: .92rem; }
+  .fine { color: #86817a; font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Small Car — the firmware's commands, replayed</h1>
+  <p class="lead">The car is a NodeMCU ESP8266 with an L298N driver, controlled over Wi-Fi by an app
+     that sends <code>?State=&lt;code&gt;</code>. This page runs the same codes through the same motor
+     arithmetic as <code>Version1/Code/Code.ino</code> and integrates the two wheel speeds into a path.</p>
+  <div class="warn"><strong>It does not drive the car.</strong> No hardware, no camera, no sensors.
+     The wheelbase (0.15 m) and top wheel speed (0.45 m/s) are nominal assumptions, not measurements.</div>
+
+  <div class="grid">
+    <div>
+      <canvas id="c" width="760" height="560"></canvas>
+      <p class="fine">The red dot is the car; the line is the path the replay has integrated.</p>
+    </div>
+    <div>
+      <div class="pad">
+        <button class="blank"></button><button data-code="F">F</button><button class="blank"></button>
+        <button data-code="L">L</button><button data-code="S">S</button><button data-code="R">R</button>
+        <button data-code="G">G</button><button data-code="B">B</button><button data-code="I">I</button>
+        <button data-code="H">H</button><button class="blank"></button><button data-code="J">J</button>
+      </div>
+      <div class="row">
+        <label>Hold for <input id="secs" type="number" value="0.6" step="0.1" min="0.1" max="3" style="width:70px"> s</label>
+        <label>Speed level
+          <select id="level">
+            <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
+            <option selected>5</option><option>6</option><option>7</option><option>8</option><option>9</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <input id="raw" placeholder="?State=F" style="width:130px">
+        <button class="act ghost" id="send">Send</button>
+      </div>
+      <div class="row">
+        <button class="act" id="preset">Run the preset route</button>
+        <button class="act ghost" id="reset">Reset</button>
+      </div>
+      <pre id="out"></pre>
+    </div>
+  </div>
+</main>
+<script>
+const SPEED_LEVELS = {0:400,1:470,2:540,3:610,4:680,5:750,6:820,7:890,8:960,9:1023};
+const SPEED_COEFF = 3, MAX_PWM = 1023, WHEELBASE = 0.15, TOP_SPEED = 0.45;
+const LABELS = {
+  F:"forward, both wheels", B:"back, both wheels",
+  L:"State L calls goRight(): right wheel back, left wheel forward",
+  R:"State R calls goLeft(): right wheel forward, left wheel back",
+  I:"forward right: right wheel at a third, left wheel full",
+  G:"forward left: right wheel full, left wheel at a third",
+  J:"back right: right wheel at a third back, left wheel full back",
+  H:"back left: right wheel full back, left wheel at a third back",
+  S:"stop: both channels low"
+};
+const PRESET = [["F",1.0],["I",0.8],["F",0.6],["S",0.2],["L",0.5],["F",0.8],["G",0.8],["B",0.6],["S",0.2]];
+let pose = {x:0, y:0, h:0}, trace = [[0,0]], speedLevel = 5, last = "start", leftPwm = 0, rightPwm = 0;
+
+function wheelSpeeds(code, speedCar) {
+  const full = speedCar, third = Math.floor(speedCar / SPEED_COEFF);
+  switch (code) {
+    case "F": return [full, full];
+    case "B": return [-full, -full];
+    case "L": return [-full, full];
+    case "R": return [full, -full];
+    case "I": return [full, third];
+    case "G": return [third, full];
+    case "J": return [-full, -third];
+    case "H": return [-third, -full];
+    case "S": return [0, 0];
+    default: return [0, 0];
+  }
+}
+function step(code, speedCar, seconds, dt = 0.05) {
+  const [lp, rp] = wheelSpeeds(code, speedCar);
+  const vl = lp / MAX_PWM * TOP_SPEED, vr = rp / MAX_PWM * TOP_SPEED;
+  for (let t = 0; t < seconds - 1e-9; t += dt) {
+    const v = (vl + vr) / 2, omega = (vr - vl) / WHEELBASE;
+    pose.h += omega * dt;
+    pose.x += v * Math.cos(pose.h) * dt;
+    pose.y += v * Math.sin(pose.h) * dt;
+  }
+  return [lp, rp];
+}
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+function draw() {
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const xs = trace.map(p => p[0]), ys = trace.map(p => p[1]);
+  const minX = Math.min(...xs, -0.4), maxX = Math.max(...xs, 0.4);
+  const minY = Math.min(...ys, -0.4), maxY = Math.max(...ys, 0.4);
+  const pad = 40;
+  const sx = (w - 2 * pad) / Math.max(0.8, maxX - minX), sy = (h - 2 * pad) / Math.max(0.8, maxY - minY);
+  const s = Math.min(sx, sy);
+  const px = x => pad + (x - minX) * s, py = y => h - pad - (y - minY) * s;
+  ctx.strokeStyle = "#2a2d31"; ctx.lineWidth = 1;
+  for (let g = -2; g <= 2; g += 0.5) {
+    ctx.beginPath(); ctx.moveTo(px(g), pad); ctx.lineTo(px(g), h - pad); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pad, py(g)); ctx.lineTo(w - pad, py(g)); ctx.stroke();
+  }
+  ctx.strokeStyle = "#2f6fb0"; ctx.lineWidth = 2.2; ctx.beginPath();
+  trace.forEach(([x, y], i) => i ? ctx.lineTo(px(x), py(y)) : ctx.moveTo(px(x), py(y)));
+  ctx.stroke();
+  ctx.fillStyle = "#c0392b";
+  ctx.beginPath(); ctx.arc(px(pose.x), py(pose.y), 6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#c0392b"; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.moveTo(px(pose.x), py(pose.y));
+  ctx.lineTo(px(pose.x + 0.18 * Math.cos(pose.h)), py(pose.y + 0.18 * Math.sin(pose.h)));
+  ctx.stroke();
+  ctx.fillStyle = "#86817a"; ctx.font = "13px ui-monospace, monospace";
+  ctx.fillText("x (m)", w - pad - 10, h - pad + 22);
+  ctx.fillText("y (m)", pad - 28, pad + 6);
+}
+function readout(extra) {
+  const deg = (pose.h * 180 / Math.PI).toFixed(0);
+  document.getElementById("out").textContent =
+    `Last command: ${last} — ${LABELS[last] || "speed level or stop"}\n` +
+    `speedCar: ${SPEED_LEVELS[speedLevel]} (level ${speedLevel})\n` +
+    `PWM left / right: ${leftPwm} / ${rightPwm}\n` +
+    `Pose: x ${pose.x.toFixed(2)} m, y ${pose.y.toFixed(2)} m, heading ${deg}°` +
+    (extra ? "\n\n" + extra : "");
+}
+function send(code) {
+  const secs = Number(document.getElementById("secs").value) || 0.6;
+  speedLevel = Number(document.getElementById("level").value);
+  [leftPwm, rightPwm] = step(code, SPEED_LEVELS[speedLevel], secs);
+  last = code;
+  trace.push([pose.x, pose.y]);
+  draw(); readout();
+}
+document.querySelectorAll(".pad button[data-code]").forEach(b =>
+  b.addEventListener("click", () => send(b.dataset.code)));
+document.getElementById("send").addEventListener("click", () => {
+  const raw = (document.getElementById("raw").value || "").toUpperCase().replace(/\?STATE=/, "").replace(/STATE=/, "").trim();
+  if (!raw) return;
+  if (/^[0-9]$/.test(raw[0])) {
+    speedLevel = Number(raw[0]);
+    document.getElementById("level").value = raw[0];
+    draw(); readout("Speed level set."); return;
+  }
+  if (LABELS[raw]) { send(raw); return; }
+  readout(`"${raw}" is not one of the firmware's codes.`);
+});
+document.getElementById("preset").addEventListener("click", () => {
+  speedLevel = Number(document.getElementById("level").value);
+  pose = {x:0, y:0, h:0}; trace = [[0,0]];
+  const speedCar = SPEED_LEVELS[speedLevel];
+  let distance = 0;
+  PRESET.forEach(([code, secs]) => {
+    const before = {x:pose.x, y:pose.y};
+    [leftPwm, rightPwm] = step(code, speedCar, secs);
+    distance += Math.hypot(pose.x - before.x, pose.y - before.y);
+    last = code;
+    trace.push([pose.x, pose.y]);
+  });
+  draw();
+  readout(`Preset route: ${PRESET.length} commands, ${distance.toFixed(2)} m travelled, ending at ` +
+          `x ${pose.x.toFixed(2)} m, y ${pose.y.toFixed(2)} m, heading ${(pose.h*180/Math.PI).toFixed(0)}°.`);
+});
+document.getElementById("reset").addEventListener("click", () => {
+  pose = {x:0, y:0, h:0}; trace = [[0,0]]; last = "start"; leftPwm = rightPwm = 0;
+  draw(); readout();
+});
+draw(); readout();
+</script>
+</body>
+</html>
