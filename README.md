@@ -48,6 +48,8 @@ and `results/route-path.png` the path. The page reports the same numbers for the
 
 This project features a small car controlled via a Wi-Fi application using a NodeMCU ESP8266. The system integrates an L298N Motor Driver, gear motors, robot wheels, a battery holder, jumper wires, and Li-ion batteries for a fully functional remote-controlled vehicle.
 
+Hugging Face: [esp8266-wifi-rover](https://huggingface.co/spaces/elsayedelmandoh/esp8266-wifi-rover) - the Space behind the demo.
+
 ## Components Used
 
 - **NodeMCU ESP8266**: Microcontroller with built-in Wi-Fi capability.
